@@ -49,7 +49,11 @@ public class Flight {
         return availableSeats;
     }
 
-    void setAvailableSeats(int availableSeats) {
-        this.availableSeats = availableSeats;
+    public void decrementAvailableSeats(int n) {
+        this.availableSeats -= n;
+    }
+
+    public void incrementAvailableSeats(int n) {
+        this.availableSeats += n;
     }
 }
