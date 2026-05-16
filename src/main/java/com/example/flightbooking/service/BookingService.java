@@ -1,6 +1,8 @@
 package com.example.flightbooking.service;
 
 import com.example.flightbooking.dto.CreateBookingRequest;
+import com.example.flightbooking.exception.BookingAlreadyCancelledException;
+import com.example.flightbooking.exception.BookingNotFoundException;
 import com.example.flightbooking.exception.FlightNotFoundException;
 import com.example.flightbooking.exception.InsufficientSeatsException;
 import com.example.flightbooking.model.Booking;
@@ -50,5 +52,29 @@ public class BookingService {
                 Instant.now(),
                 BookingStatus.CONFIRMED);
         return bookingRepository.save(booking);
+    }
+
+    public void cancel(UUID bookingId) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new BookingNotFoundException(bookingId));
+
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            throw new BookingAlreadyCancelledException(bookingId);
+        }
+
+        Flight flight = flightRepository.findByFlightNumber(booking.getFlightNumber())
+                .orElseThrow(() -> new FlightNotFoundException(booking.getFlightNumber()));
+
+        // Releasing seats and flipping booking status must be atomic relative to
+        // other bookings/cancellations on the same flight.
+        synchronized (flight) {
+            if (booking.getStatus() == BookingStatus.CANCELLED) {
+                throw new BookingAlreadyCancelledException(bookingId);
+            }
+            flight.incrementAvailableSeats(booking.getSeatCount());
+            booking.setStatus(BookingStatus.CANCELLED);
+        }
+
+        bookingRepository.save(booking);
     }
 }
