@@ -32,6 +32,8 @@ public class FlightController {
                 .path("/{flightNumber}")
                 .buildAndExpand(created.getFlightNumber())
                 .toUri();
-        return ResponseEntity.created(location).body(new FlightResponse(created));
+        // A freshly registered flight has all seats available.
+        FlightResponse body = FlightResponse.from(created, created.getTotalSeats());
+        return ResponseEntity.created(location).body(body);
     }
 }

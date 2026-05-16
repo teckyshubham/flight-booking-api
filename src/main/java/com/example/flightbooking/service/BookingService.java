@@ -12,7 +12,7 @@ import com.example.flightbooking.repository.BookingRepository;
 import com.example.flightbooking.repository.FlightRepository;
 import org.springframework.stereotype.Service;
 
-import java.time.Instant;
+import java.time.Clock;
 import java.util.UUID;
 
 @Service
@@ -20,61 +20,60 @@ public class BookingService {
 
     private final FlightRepository flightRepository;
     private final BookingRepository bookingRepository;
+    private final SeatInventory seatInventory;
+    private final Clock clock;
 
     public BookingService(FlightRepository flightRepository,
-                          BookingRepository bookingRepository) {
+                          BookingRepository bookingRepository,
+                          SeatInventory seatInventory,
+                          Clock clock) {
         this.flightRepository = flightRepository;
         this.bookingRepository = bookingRepository;
+        this.seatInventory = seatInventory;
+        this.clock = clock;
     }
 
+    /**
+     * Books {@code seatCount} seats on the requested flight. The check-and-
+     * decrement is performed atomically by {@link SeatInventory#tryReserve},
+     * so concurrent calls on the same flight cannot together exceed capacity.
+     */
     public Booking book(CreateBookingRequest request) {
         Flight flight = flightRepository.findByFlightNumber(request.getFlightNumber())
                 .orElseThrow(() -> new FlightNotFoundException(request.getFlightNumber()));
 
-        // Synchronize on the flight to make the check-then-act atomic so that
-        // two concurrent requests cannot together exceed the flight capacity.
-        synchronized (flight) {
-            if (flight.getAvailableSeats() < request.getSeatCount()) {
-                throw new InsufficientSeatsException(
-                        request.getFlightNumber(),
-                        request.getSeatCount(),
-                        flight.getAvailableSeats());
-            }
-            flight.decrementAvailableSeats(request.getSeatCount());
+        if (!seatInventory.tryReserve(flight.getFlightNumber(), request.getSeatCount())) {
+            throw new InsufficientSeatsException(
+                    flight.getFlightNumber(),
+                    request.getSeatCount(),
+                    seatInventory.available(flight.getFlightNumber()));
         }
 
         Booking booking = new Booking(
                 UUID.randomUUID(),
-                request.getFlightNumber(),
+                flight.getFlightNumber(),
                 request.getPassengerName(),
                 request.getPassengerEmail(),
                 request.getSeatCount(),
-                Instant.now(),
+                clock.instant(),
                 BookingStatus.CONFIRMED);
         return bookingRepository.save(booking);
     }
 
+    /**
+     * Cancels the booking and releases its seats back to the flight. A double-
+     * cancel is impossible because {@link Booking#tryCancel()} uses a CAS to
+     * flip status; only the winner releases seats.
+     */
     public void cancel(UUID bookingId) {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new BookingNotFoundException(bookingId));
 
-        if (booking.getStatus() == BookingStatus.CANCELLED) {
+        if (!booking.tryCancel()) {
             throw new BookingAlreadyCancelledException(bookingId);
         }
 
-        Flight flight = flightRepository.findByFlightNumber(booking.getFlightNumber())
-                .orElseThrow(() -> new FlightNotFoundException(booking.getFlightNumber()));
-
-        // Releasing seats and flipping booking status must be atomic relative to
-        // other bookings/cancellations on the same flight.
-        synchronized (flight) {
-            if (booking.getStatus() == BookingStatus.CANCELLED) {
-                throw new BookingAlreadyCancelledException(bookingId);
-            }
-            flight.incrementAvailableSeats(booking.getSeatCount());
-            booking.setStatus(BookingStatus.CANCELLED);
-        }
-
+        seatInventory.release(booking.getFlightNumber(), booking.getSeatCount());
         bookingRepository.save(booking);
     }
 }

@@ -114,13 +114,21 @@ curl -i -X DELETE http://localhost:8080/api/v1/bookings/<booking-id>
 
 - **In-memory only.** `FlightRepository` and `BookingRepository` use
   `ConcurrentHashMap`. Restarting the service wipes all state.
-- **Overbooking protection.** Seat availability check and decrement are performed
-  inside a critical section so two concurrent bookings on the same flight cannot
-  both succeed past the total-seats limit. Locking is per-flight, not global, so
-  bookings on different flights do not block each other.
-- **Layering.** `controller` -> `service` -> `repository`, with DTOs in `dto` and
-  domain types in `model`. The `controller` layer never sees the in-memory map,
-  and the `model` layer never sees HTTP.
+- **Overbooking protection.** Seat availability lives in `SeatInventory`, a
+  separate component holding an `AtomicInteger` per flight. Reservations use a
+  `compareAndSet` loop, so the check-and-decrement is atomic and lock-free, and
+  bookings on different flights never block each other. The covering test
+  `BookingServiceTest#concurrent_bookings_never_overbook_the_flight` fires 200
+  concurrent bookings at a 5-seat flight and asserts exactly 5 succeed.
+- **Idempotent cancel-twice.** `Booking.status` is an `AtomicReference`. The
+  cancel path uses `compareAndSet(CONFIRMED, CANCELLED)` so only the first
+  cancellation can release seats; a second one returns `409 Conflict`.
+- **Immutable `Flight`.** The domain entity has no mutable seat counter; all
+  mutability is contained in `SeatInventory`. This keeps domain logic free of
+  concurrency primitives and makes the model easier to reason about.
+- **Layering.** `controller` -> `service` -> `repository`, with DTOs in `dto`
+  and domain types in `model`. The `controller` layer never sees the in-memory
+  map, and the `model` layer never sees HTTP.
 
 ## What I would improve with more time
 

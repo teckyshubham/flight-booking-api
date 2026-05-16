@@ -13,13 +13,28 @@ public class FlightResponse {
     private final int totalSeats;
     private final int availableSeats;
 
-    public FlightResponse(Flight flight) {
-        this.flightNumber = flight.getFlightNumber();
-        this.origin = flight.getOrigin();
-        this.destination = flight.getDestination();
-        this.departureTime = flight.getDepartureTime();
-        this.totalSeats = flight.getTotalSeats();
-        this.availableSeats = flight.getAvailableSeats();
+    public FlightResponse(String flightNumber,
+                          String origin,
+                          String destination,
+                          Instant departureTime,
+                          int totalSeats,
+                          int availableSeats) {
+        this.flightNumber = flightNumber;
+        this.origin = origin;
+        this.destination = destination;
+        this.departureTime = departureTime;
+        this.totalSeats = totalSeats;
+        this.availableSeats = availableSeats;
+    }
+
+    public static FlightResponse from(Flight flight, int availableSeats) {
+        return new FlightResponse(
+                flight.getFlightNumber(),
+                flight.getOrigin(),
+                flight.getDestination(),
+                flight.getDepartureTime(),
+                flight.getTotalSeats(),
+                availableSeats);
     }
 
     public String getFlightNumber() {

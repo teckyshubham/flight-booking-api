@@ -3,14 +3,18 @@ package com.example.flightbooking.model;
 import java.time.Instant;
 import java.util.Objects;
 
-public class Flight {
+/**
+ * Immutable description of a flight. Mutable seat availability lives in
+ * {@link com.example.flightbooking.service.SeatInventory}, which keeps the
+ * domain entity free of concurrency concerns.
+ */
+public final class Flight {
 
     private final String flightNumber;
     private final String origin;
     private final String destination;
     private final Instant departureTime;
     private final int totalSeats;
-    private int availableSeats;
 
     public Flight(String flightNumber,
                   String origin,
@@ -21,8 +25,10 @@ public class Flight {
         this.origin = Objects.requireNonNull(origin, "origin");
         this.destination = Objects.requireNonNull(destination, "destination");
         this.departureTime = Objects.requireNonNull(departureTime, "departureTime");
+        if (totalSeats <= 0) {
+            throw new IllegalArgumentException("totalSeats must be positive");
+        }
         this.totalSeats = totalSeats;
-        this.availableSeats = totalSeats;
     }
 
     public String getFlightNumber() {
@@ -43,17 +49,5 @@ public class Flight {
 
     public int getTotalSeats() {
         return totalSeats;
-    }
-
-    public int getAvailableSeats() {
-        return availableSeats;
-    }
-
-    public void decrementAvailableSeats(int n) {
-        this.availableSeats -= n;
-    }
-
-    public void incrementAvailableSeats(int n) {
-        this.availableSeats += n;
     }
 }
